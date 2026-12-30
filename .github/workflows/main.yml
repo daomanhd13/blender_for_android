@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android 11 APK
 
 on:
   workflow_dispatch:
@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 360
     env:
       BUILD_BASE: /home/runner/work/blender_build_android
+      ANDROID_API: "30"
 
     steps:
       - name: Free disk space
@@ -43,6 +44,14 @@ jobs:
           git -c submodule.lib/linux_x64.update=checkout submodule update --init --depth 1 lib/linux_x64
           git -C lib/linux_x64 lfs pull
 
+      - name: Patch for Android 11
+        run: |
+          f=build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java
+          # Build.SOC_* only exists from API 31; reading it on Android 11 crashes.
+          sed -i 's/String vendor = Build\.SOC_MANUFACTURER;/if (Build.VERSION.SDK_INT < 31) return;\n      &/' "$f"
+          grep -q 'SDK_INT < 31' "$f"
+          sed -i 's/minSdk 31/minSdk 30/' build_files/android/apk/app/build.gradle
+
       - name: Set up Android SDK and NDK
         run: |
           ln -s "$ANDROID_SDK_ROOT" "$HOME/android-sdk"
@@ -58,8 +67,8 @@ jobs:
             ${{ env.BUILD_BASE }}/lib
             ${{ env.BUILD_BASE }}/android_deps_build/host
             ${{ env.BUILD_BASE }}/android_deps_build/work/python-host-install
-          key: deps-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-${{ github.run_id }}
-          restore-keys: deps-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-
+          key: deps-api30-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-${{ github.run_id }}
+          restore-keys: deps-api30-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-
 
       - name: Build dependencies
         run: build_files/android/deps/build.sh all
@@ -72,7 +81,7 @@ jobs:
             ${{ env.BUILD_BASE }}/lib
             ${{ env.BUILD_BASE }}/android_deps_build/host
             ${{ env.BUILD_BASE }}/android_deps_build/work/python-host-install
-          key: deps-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-${{ github.run_id }}
+          key: deps-api30-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-${{ github.run_id }}
 
       - name: Free dependency build files
         run: rm -rf "$BUILD_BASE/android_deps_build/downloads"
@@ -82,6 +91,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: blender-android-${{ inputs.config }}
+          name: blender-android11-${{ inputs.config }}
           path: ${{ env.BUILD_BASE }}/android_apk_stage_${{ inputs.config }}/*.apk
           if-no-files-found: error
