@@ -1,0 +1,87 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: Feature set
+        type: choice
+        options: [full, lite]
+        default: full
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      BUILD_BASE: /home/runner/work/blender_build_android
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune -af
+          df -h /
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-14 g++-14 ninja-build meson patchelf git-lfs \
+            nasm yasm autoconf automake libtool pkg-config bison flex gperf texinfo \
+            libssl-dev libffi-dev zlib1g-dev libbz2-dev liblzma-dev libsqlite3-dev libreadline-dev
+
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Fetch LFS files and host libraries
+        run: |
+          git config --global credential.helper '!f() { echo username=; echo password=; }; f'
+          git lfs install
+          git config lfs.url https://projects.blender.org/blender/blender.git/info/lfs
+          git lfs pull || echo "::warning::Some LFS files are missing upstream"
+          git -c submodule.lib/linux_x64.update=checkout submodule update --init --depth 1 lib/linux_x64
+          git -C lib/linux_x64 lfs pull
+
+      - name: Set up Android SDK and NDK
+        run: |
+          ln -s "$ANDROID_SDK_ROOT" "$HOME/android-sdk"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;28.2.13676358" "platform-tools" "build-tools;35.0.1" "platforms;android-35"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+
+      - name: Restore dependency cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.BUILD_BASE }}/lib
+            ${{ env.BUILD_BASE }}/android_deps_build/host
+            ${{ env.BUILD_BASE }}/android_deps_build/work/python-host-install
+          key: deps-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-${{ github.run_id }}
+          restore-keys: deps-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-
+
+      - name: Build dependencies
+        run: build_files/android/deps/build.sh all
+
+      - name: Save dependency cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.BUILD_BASE }}/lib
+            ${{ env.BUILD_BASE }}/android_deps_build/host
+            ${{ env.BUILD_BASE }}/android_deps_build/work/python-host-install
+          key: deps-${{ hashFiles('build_files/android/deps/build.sh', 'build_files/build_environment/cmake/versions.cmake') }}-${{ github.run_id }}
+
+      - name: Free dependency build files
+        run: rm -rf "$BUILD_BASE/android_deps_build/downloads"
+
+      - name: Build APK
+        run: build_files/android/build_apk.sh ${{ inputs.config }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-android-${{ inputs.config }}
+          path: ${{ env.BUILD_BASE }}/android_apk_stage_${{ inputs.config }}/*.apk
+          if-no-files-found: error
