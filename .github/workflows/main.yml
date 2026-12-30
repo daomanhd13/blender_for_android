@@ -41,7 +41,16 @@ jobs:
           git lfs install
           git config lfs.url https://projects.blender.org/blender/blender.git/info/lfs
           git lfs pull || echo "::warning::Some LFS files are missing upstream"
-          git -c submodule.lib/linux_x64.update=checkout submodule update --init --depth 1 lib/linux_x64
+          git lfs checkout
+          f=release/datafiles/splash.png
+          # This fork's splash image was never uploaded upstream; use a 1x1 placeholder.
+          if head -c 60 "$f" | grep -q git-lfs; then
+            echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg== | base64 -d > "$f"
+          fi
+          # Stop early if any other file is still only an LFS pointer.
+          left=$(git lfs ls-files | awk '$2 == "-" {print $3}' | grep -v "^$f$" || true)
+          if [ -n "$left" ]; then echo "Missing LFS files:"; echo "$left"; exit 1; fi
+          git clone --depth 1 --branch blender-v5.3-release https://projects.blender.org/blender/lib-linux_x64.git lib/linux_x64
           git -C lib/linux_x64 lfs pull
 
       - name: Patch for Android 11
