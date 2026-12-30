@@ -60,6 +60,9 @@ jobs:
           sed -i 's/String vendor = Build\.SOC_MANUFACTURER;/if (Build.VERSION.SDK_INT < 31) return;\n      &/' "$f"
           grep -q 'SDK_INT < 31' "$f"
           sed -i 's/minSdk 31/minSdk 30/' build_files/android/apk/app/build.gradle
+          # minizip-ng's PPMd support breaks the OpenColorIO link; OpenColorIO doesn't need it.
+          sed -i 's/-DMZ_BZIP2=OFF -DMZ_ICONV=OFF/& -DMZ_PPMD=OFF/' build_files/android/deps/build.sh
+          grep -q 'DMZ_PPMD=OFF' build_files/android/deps/build.sh
 
       - name: Set up Android SDK and NDK
         run: |
@@ -68,6 +71,9 @@ jobs:
           "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
             "ndk;28.2.13676358" "platform-tools" "build-tools;35.0.1" "platforms;android-35"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          # The runner presets NDK 27; make every step use the NDK this repo expects.
+          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
       - name: Restore dependency cache
         uses: actions/cache/restore@v4
